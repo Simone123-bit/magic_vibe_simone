@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>库洛魔法阵 - 结印咏唱版</title>
+    <style>
+        :root { color-scheme: dark; --ink: #fff0ed; --rose: #f7c5d4; }
+        * { box-sizing: border-box; }
+        body { margin: 0; overflow: hidden; background: #352446; color: var(--ink); font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif; }
+        body::before { content: ''; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 48% 36%, transparent 25%, rgba(24,16,49,.26) 100%); z-index: 2; }
+        #canvas-container { position: fixed; inset: 0; z-index: 1; }
+        #canvas-container canvas { display: block; width: 100%; height: 100%; }
+        #ui-layer { position: fixed; inset: 0; z-index: 10; pointer-events: none; padding: 28px; display: flex; flex-direction: column; justify-content: space-between; }
+        .ai-panel { pointer-events: auto; width: 282px; padding: 18px; background: rgba(47,27,57,.34); border: 1px solid rgba(255,224,231,.25); border-radius: 3px 18px 3px 18px; backdrop-filter: blur(16px); box-shadow: 0 8px 36px #29173118; }
+        .ai-panel h3 { margin: 0 0 14px; font: 21px 'Palatino Linotype', 'Songti SC', 'SimSun', serif; letter-spacing: 3px; font-weight: 400; color: #ffe5eb; }
+        .panel-note { font-size: 11px; line-height: 1.8; color: #f6dce7; margin: 12px 0 0; }
+        .input-label { display: block; font-size: 12px; margin-bottom: 7px; color: #f9dce7; }
+        .input-group { display: flex; gap: 8px; margin-bottom: 8px; }
+        .ai-input { min-width: 0; flex: 1; background: #2b203b66; border: 1px solid #f4c4d54a; border-radius: 3px; padding: 8px; color: #fff1f3; font-size: 12px; }
+        .ai-input::placeholder { color: #dbc2d2; }
+        .ai-btn { min-height: 44px; border: 1px solid #f2c4d759; border-radius: 3px; background: #eac0d424; color: #fff0f3; padding: 8px 12px; cursor: pointer; font-size: 12px; transition: background .2s; }
+        .ai-btn:hover { background: #f5c6dc44; }
+        :is(.ai-btn,.ai-input):focus-visible { outline: 2px solid #ffe4ad; outline-offset: 3px; }
+        #ai-output-text { font-size: 12px; line-height: 1.7; color: #f8d6e3; border-top: 1px solid #ffdce52b; padding-top: 10px; margin-top: 12px; min-height: 30px; }
+        .status-panel { text-align: right; align-self: flex-end; max-width: 65%; }
+        .status-text { display: inline-block; margin: 4px 0 0 6px; padding: 7px 10px; border: 1px solid #f9d4e02b; background: #33233e59; color: #ffe3ed; font-size: 11px; letter-spacing: 1px; border-radius: 3px; }
+        .combo-text { position: fixed; left: 0; right: 0; top: 22%; text-align: center; font: 30px 'Palatino Linotype','SimSun',serif; letter-spacing: 5px; color: #fff4eb; text-shadow: 0 0 18px #ffb2cf; opacity: 0; transition: opacity .2s,transform .2s; }
+        .video-wrapper { position: fixed; left: 28px; bottom: 28px; width: 144px; height: 108px; border: 1px solid #ffdeeb66; border-radius: 3px 14px 3px 14px; overflow: hidden; z-index: 20; transform: scaleX(-1); background: #31223d88; box-shadow: 0 8px 30px #21162b33; }
+        video { width: 100%; height: 100%; object-fit: cover; opacity: .8; }
+        #loader { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); max-width: calc(100vw - 48px); width: max-content; text-align: center; padding: 14px 24px; z-index: 30; border: 1px solid #ffe1ed44; border-radius: 4px; background: #35243eaa; backdrop-filter: blur(14px); color: #ffe0ed; pointer-events: none; }
+        #loader h2 { font: 18px 'Palatino Linotype','SimSun',serif; }
+        #camera-message { font-size: 12px; line-height: 1.7; max-width: 340px; margin: 0; }
+        .camera-controls { margin-top: 12px; }
+        .camera-controls .input-group { margin-bottom: 0; }
+        #camera-select { width: 100%; }
+        #camera-retry:disabled { opacity: .6; cursor: wait; }
+        @media (max-width: 600px) { #ui-layer { padding: 16px; } .ai-panel { width: 238px; padding: 12px; } .ai-panel h3 { font-size: 18px; margin-bottom: 8px; } .ai-panel .secondary, #ai-output-text { display: none; } .panel-note { font-size: 10px; margin-top: 6px; } .video-wrapper { left: 16px; bottom: 20px; width: 100px; height: 75px; } .status-panel { max-width: 65%; margin-bottom: 4px; } .status-text { font-size: 9px; letter-spacing: 0; padding: 5px 6px; } .combo-text { top: 29%; font-size: 21px; letter-spacing: 2px; } #loader { bottom: 110px; padding: 12px 16px; } }
+        @media (prefers-reduced-motion: reduce) { .ai-btn, .combo-text { transition: none; } }
+    </style>
+
+    <!-- 1. 引入 MediaPipe Hands -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <!-- 2. 引入 Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <div id="loader" role="status" aria-live="polite">
+        <h2 style="margin:0 0 10px 0; letter-spacing:2px;">封印之钥，星之力量</h2>
+        <p id="camera-message">正在连接摄像头，请允许浏览器使用摄像头。</p>
+    </div>
+
+    <div id="ui-layer">
+        
+        <!-- AI 面板 -->
+        <div class="ai-panel">
+            <h3>星之契约</h3>
+            <label class="input-label" for="moodInput">咒语属性</label>
+            <div class="input-group">
+                <input type="text" id="moodInput" class="ai-input" placeholder="例：樱花 / 星光 / 极寒">
+                <button class="ai-btn" onclick="generateFromMood()">赋色</button>
+            </div>
+            <button class="ai-btn secondary" style="width:100%; background:rgba(255,255,255,0.05);" onclick="generateLore()">解读魔力</button>
+            <div id="ai-output-text">星光已就绪，等待你的魔法。</div>
+            <p class="panel-note">单手引导 · 双手靠近蓄力 · 张开双手释放</p>
+            <div class="camera-controls">
+                <label class="input-label" for="camera-select">手势摄像头</label>
+                <div class="input-group">
+                    <select id="camera-select" class="ai-input"><option value="">自动选择摄像头</option></select>
+                    <button id="camera-retry" class="ai-btn" type="button">重试</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="status-panel">
+            <div class="combo-text" id="combo-msg">RELEASE!</div>
+            <div class="status-text" id="gesture-status">等待手势感应</div>
+            <div class="status-text" id="magic-status">星之魔法 · 待命</div>
+        </div>
+    </div>
+
+    <div class="video-wrapper">
+        <video id="input_video" autoplay playsinline muted aria-label="手势识别摄像头预览"></video>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // ==========================================
+        // 0. AI 逻辑 (Gemini)
+        // ==========================================
+        const apiKey = ""; 
+
+        async function callGemini(systemPrompt, userPrompt, jsonMode = false) {
+            const outputDiv = document.getElementById('ai-output-text');
+            outputDiv.innerHTML = `<span style="color:#ff99cc">⚡ Decoding...</span>`;
+            
+            await new Promise(r => setTimeout(r, 500));
+
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            const payload = {
+                contents: [{ parts: [{ text: userPrompt }] }],
+                systemInstruction: { parts: [{ text: systemPrompt }] }
+            };
+
+            if (jsonMode) {
+                payload.generationConfig = { responseMimeType: "application/json" };
+            }
+
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await response.json();
+                const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+                return jsonMode ? JSON.parse(text) : text;
+            } catch (error) {
+                outputDiv.innerText = "Connection Failed";
+                return null;
+            }
+        }
+
+        window.generateFromMood = async () => {
+            const input = document.getElementById('moodInput').value;
+            if (!input) return;
+            const sys = `Create a magic circle config. Output JSON: {"color":"#hex", "speed": number(0.01-0.1), "msg":"Short magical chant"}`;
+            const res = await callGemini(sys, `Theme: ${input}`, true);
+            if (res) {
+                updateMagicColor(res.color);
+                window.targetRotationSpeed = res.speed;
+                document.getElementById('ai-output-text').innerText = res.msg;
+            }
+        };
+
+        window.generateLore = async () => {
+            const sys = "Describe the current magic energy state in 1 short cryptic sentence.";
+            const res = await callGemini(sys, "Magic circle is glowing " + magicColor.getHexString(), false);
+            if(res) document.getElementById('ai-output-text').innerText = res;
+        };
+
+
+        // ==========================================
+        // 1. THREE.JS 场景
+        // ==========================================
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = null; 
+
+        const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = 40;
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        container.appendChild(renderer.domElement);
+
+
+        // 参考图的玫瑰暮色与紫色星空，背景独立于手势魔法阵。
+        const skyCanvas = document.createElement('canvas');
+        let skySeed = 20261109;
+        function skyRandom() { skySeed = (1664525 * skySeed + 1013904223) >>> 0; return skySeed / 4294967296; }
+        function drawStarSky() {
+        skyCanvas.width = Math.round(1536 * window.innerWidth / window.innerHeight); skyCanvas.height = 1536;
+        const skyCtx = skyCanvas.getContext('2d');
+        const skyGradient = skyCtx.createLinearGradient(0, 0, 0, skyCanvas.height);
+        skyGradient.addColorStop(0, '#a65f79');
+        skyGradient.addColorStop(.36, '#865071');
+        skyGradient.addColorStop(.7, '#503858');
+        skyGradient.addColorStop(1, '#292b50');
+        skyCtx.fillStyle = skyGradient; skyCtx.fillRect(0, 0, skyCanvas.width, skyCanvas.height);
+        // 固定种子便于不同屏幕保持相同的星图。
+        skySeed = 20261109;
+        for (let i = 0; i < 4600; i++) {
+            const x = skyRandom() * skyCanvas.width, y = skyRandom() * skyCanvas.height;
+            const radius = .3 + Math.pow(skyRandom(), 5) * 2;
+            skyCtx.fillStyle = 'rgba(255,225,244,' + (.12 + skyRandom() * .65) + ')';
+            skyCtx.beginPath(); skyCtx.arc(x, y, radius, 0, Math.PI * 2); skyCtx.fill();
+            if (radius > 1.65) {
+                const glow = skyCtx.createRadialGradient(x, y, 0, x, y, radius * 5);
+                glow.addColorStop(0, 'rgba(255,210,239,.25)'); glow.addColorStop(1, 'rgba(255,210,239,0)');
+                skyCtx.fillStyle = glow; skyCtx.fillRect(x - radius * 5, y - radius * 5, radius * 10, radius * 10);
+                skyCtx.strokeStyle = 'rgba(255,229,246,.28)'; skyCtx.lineWidth = .7;
+                skyCtx.beginPath(); skyCtx.moveTo(x - radius * 3, y); skyCtx.lineTo(x + radius * 3, y);
+                skyCtx.moveTo(x, y - radius * 3); skyCtx.lineTo(x, y + radius * 3); skyCtx.stroke();
+            }
+        }
+        }
+        drawStarSky();
+        scene.background = new THREE.CanvasTexture(skyCanvas);
+        scene.background.colorSpace = THREE.SRGBColorSpace;
+
+        // 只改变取景范围，保证竖屏能看见完整外环。
+        function fitMagicFrame() {
+            const aspect = window.innerWidth / window.innerHeight;
+            camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(19.5 / (40 * Math.min(1, aspect))));
+            camera.updateProjectionMatrix();
+        }
+        fitMagicFrame();
+
+        let magicColor = new THREE.Color('#ffe3ed');
+        window.targetRotationSpeed = 0.005;
+        window.currentRotationSpeed = 0.005;
+
+        // ==========================================
+        // 2. 高清魔法阵纹理生成 (CLOW REED STYLE - Enhanced)
+        // ==========================================
+        // 透明高清线稿；每层独立保留原有旋转、蓄力和爆发变换。
+        function createTexture(drawFn, size = 2048) {
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            ctx.strokeStyle = ctx.fillStyle = '#fff';
+            ctx.lineWidth = 2.5;
+            ctx.lineJoin = ctx.lineCap = 'round';
+            ctx.shadowBlur = 3;
+            ctx.shadowColor = 'rgba(255,215,235,.55)';
+            drawFn(ctx, size / 2, size / 2, size / 2);
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.minFilter = THREE.LinearMipmapLinearFilter;
+            tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+            return tex;
+        }
+        const TAU = Math.PI * 2;
+        function circle(ctx, x, y, radius) {
+            ctx.beginPath(); ctx.arc(x, y, radius, 0, TAU); ctx.stroke();
+        }
+        function polygon(ctx, x, y, radius, count, offset = -Math.PI / 2, step = 1) {
+            ctx.beginPath();
+            for (let i = 0; i < count; i++) {
+                const a = offset + i * step * TAU / count;
+                const px = x + Math.cos(a) * radius, py = y + Math.sin(a) * radius;
+                if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            ctx.closePath(); ctx.stroke();
+        }
+        function ticks(ctx, x, y, inner, outer, count) {
+            ctx.beginPath();
+            for (let i = 0; i < count; i++) {
+                const a = i * TAU / count;
+                ctx.moveTo(x + Math.cos(a) * inner, y + Math.sin(a) * inner);
+                ctx.lineTo(x + Math.cos(a) * outer, y + Math.sin(a) * outer);
+            }
+            ctx.stroke();
+        }
+
+        // 中央留白的六芒星，避免放射线遮住星形轮廓。
+        const coreTex = createTexture((ctx, x, y, r) => {
+            ctx.lineWidth = 3.4;
+            ctx.beginPath();
+            for (let i = 0; i < 12; i++) {
+                const a = -Math.PI / 2 + i * Math.PI / 6;
+                const rad = r * (i % 2 === 0 ? .89 : .46);
+                const px = x + Math.cos(a) * rad, py = y + Math.sin(a) * rad;
+                if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            ctx.closePath(); ctx.stroke();
+        });
+
+        const innerTex = createTexture((ctx, x, y, r) => {
+            const radius = r * .785;
+            ctx.lineWidth = 2.4;
+            polygon(ctx, x, y, radius, 8);
+            polygon(ctx, x, y, radius * .976, 8);
+            polygon(ctx, x, y, radius, 8, -Math.PI / 2, 3);
+            polygon(ctx, x, y, radius * .967, 8, -Math.PI / 2, 3);
+            // 边缘折线与内圆之间的细三角构图。
+            ctx.lineWidth = 1.6;
+            for (let i = 0; i < 8; i++) {
+                const a = i * TAU / 8;
+                ctx.beginPath();
+                ctx.moveTo(x + Math.cos(a) * radius, y + Math.sin(a) * radius);
+                ctx.lineTo(x + Math.cos(a - .22) * radius * .64, y + Math.sin(a - .22) * radius * .64);
+                ctx.lineTo(x + Math.cos(a + .22) * radius * .64, y + Math.sin(a + .22) * radius * .64);
+                ctx.closePath(); ctx.stroke();
+            }
+            // 内圆保持留白，让核心星形独立呈现。
+            ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.shadowBlur = 0;
+            ctx.beginPath(); ctx.arc(x, y, r * .573, 0, TAU); ctx.fill(); ctx.restore();
+            // 日月区域先挖空本层底纹，保留纯粹的纹章线条。
+            const sx = x + r * .48, sy = y - r * .47, sr = r * .122;
+            const mx = x - r * .47, my = y + r * .47, mr = r * .258;
+            ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.shadowBlur = 0;
+            ctx.beginPath(); ctx.arc(sx, sy, sr * 2.7, 0, TAU); ctx.fill();
+            ctx.beginPath(); ctx.arc(mx, my, mr * 1.04, 0, TAU); ctx.fill();
+            ctx.restore();
+            // 太阳：八束尖芒与八束弯曲光焰。
+            ctx.lineWidth = 2.4;
+            circle(ctx, sx, sy, sr);
+            for (let i = 0; i < 8; i++) {
+                const a = i * TAU / 8;
+                ctx.save(); ctx.translate(sx, sy); ctx.rotate(a);
+                ctx.beginPath(); ctx.moveTo(sr * .98, -sr * .19);
+                ctx.lineTo(sr * 2.8, 0); ctx.lineTo(sr * .98, sr * .19); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(sr * 1.08, 0); ctx.lineTo(sr * 2.55, 0); ctx.stroke();
+                ctx.rotate(Math.PI / 8);
+                ctx.beginPath(); ctx.moveTo(sr * 1.06, -sr * .1);
+                ctx.bezierCurveTo(sr * 1.9, -sr * .5, sr * 1.7, sr * .4, sr * 2.35, 0);
+                ctx.bezierCurveTo(sr * 1.8, sr * .65, sr * 1.6, -sr * .15, sr * 1.06, sr * .12); ctx.stroke();
+                ctx.restore();
+            }
+            // 新月：两条贝塞尔曲线构成清晰向右上开口的弯月。
+            ctx.save(); ctx.translate(mx, my); ctx.rotate(-.5);
+            ctx.beginPath(); ctx.moveTo(mr * .4, -mr * .91);
+            ctx.bezierCurveTo(-mr * 1.35, -mr * 1.12, -mr * 1.35, mr * 1.12, mr * .4, mr * .91);
+            ctx.bezierCurveTo(-mr * .57, mr * .52, -mr * .57, -mr * .52, mr * .4, -mr * .91);
+            ctx.closePath(); ctx.stroke();
+            circle(ctx, -mr * .53, mr * .42, mr * .17);
+            ctx.lineWidth = 1.7;
+            for (let i = 0; i < 3; i++) {
+                ctx.beginPath(); ctx.arc(-mr * .53, mr * .42, mr * (.08 + i * .025), -.8, 3.8); ctx.stroke();
+            }
+            ctx.restore();
+        });
+
+        // 原齿轮层改成细密分格的天体刻度，仍按原速度反向旋转。
+        const innerGearTex = createTexture((ctx, x, y, r) => {
+            const radius = r * .67;
+            circle(ctx, x, y, radius); circle(ctx, x, y, radius * .956);
+            ticks(ctx, x, y, radius * .956, radius, 96);
+        });
+        const outerGearTex = createTexture((ctx, x, y, r) => {
+            const radius = r * .943;
+            circle(ctx, x, y, radius); circle(ctx, x, y, radius * .918);
+            ticks(ctx, x, y, radius * .918, radius, 72);
+        });
+        const outerTex = createTexture((ctx, x, y, r) => {
+            const radius = r * .95;
+            circle(ctx, x, y, radius); circle(ctx, x, y, radius * .975);
+            circle(ctx, x, y, radius * .936);
+            // 环间占星字符，去除与参考图无关的表情、工业齿形。
+            const runes = ['α', 'ϑ', 'λ', 'δ', 'ζ', 'ψ', 'ε', 'ω', 'γ', 'ξ', 'μ', 'φ'];
+            ctx.font = '34px "Times New Roman", serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            for (let i = 0; i < 12; i++) {
+                const a = (i + .5) * TAU / 12;
+                ctx.save(); ctx.translate(x + Math.cos(a) * radius * .813, y + Math.sin(a) * radius * .813);
+                ctx.rotate(a + Math.PI / 2); ctx.fillText(runes[i], 0, 0); ctx.restore();
+            }
+            // 四枚对称花瓣封印。
+            for (let i = 0; i < 4; i++) {
+                const a = Math.PI / 4 + i * Math.PI / 2;
+                ctx.save(); ctx.translate(x + Math.cos(a) * radius * .855, y + Math.sin(a) * radius * .855); ctx.rotate(a);
+                circle(ctx, 0, 0, r * .061);
+                for (let j = 0; j < 4; j++) {
+                    ctx.rotate(Math.PI / 2); ctx.beginPath();
+                    ctx.ellipse(r * .023, 0, r * .038, r * .016, 0, 0, TAU); ctx.stroke();
+                }
+                ctx.restore();
+            }
+        });
+        const flowTex = createTexture((ctx, x, y, r) => {
+            ctx.lineWidth = 1.4; circle(ctx, x, y, r * .824);
+        });
+        const haloTex = createTexture((ctx, x, y, r) => {
+            ctx.shadowBlur = 0;
+            const glow = ctx.createRadialGradient(x, y, r * .15, x, y, r);
+            glow.addColorStop(0, 'rgba(255,180,216,0)');
+            glow.addColorStop(.52, 'rgba(255,180,216,.12)');
+            glow.addColorStop(.62, 'rgba(255,210,228,.28)');
+            glow.addColorStop(.72, 'rgba(255,180,216,.06)');
+            glow.addColorStop(1, 'rgba(255,180,216,0)');
+            ctx.fillStyle = glow; ctx.fillRect(0, 0, r * 2, r * 2);
+        }, 1024);
+
+        // 3D 对象组装
+        const magicGroup = new THREE.Group();
+        scene.add(magicGroup);
+
+        function makeMesh(tex, size, z) {
+            const mat = new THREE.MeshBasicMaterial({
+                map: tex, transparent: true, opacity: 0.9,
+                side: THREE.DoubleSide, color: magicColor,
+                blending: THREE.AdditiveBlending, depthWrite: false
+            });
+            const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
+            mesh.position.z = z;
+            return mesh;
+        }
+
+        const coreMesh = makeMesh(coreTex, 20, 0);
+        const innerMesh = makeMesh(innerTex, 32, 0.1);
+        const innerGearMesh = makeMesh(innerGearTex, 28, 0.15); // 新增内齿轮
+        const outerGearMesh = makeMesh(outerGearTex, 30, 0.18); // 新增外齿轮
+        const outerMesh = makeMesh(outerTex, 32, 0.2);
+        const flowMesh = makeMesh(flowTex, 30, 0.19); // 符文流动轨道层
+        const glowMesh = makeMesh(haloTex, 50, -2); // 背景光晕
+
+        magicGroup.add(coreMesh, innerMesh, innerGearMesh, outerGearMesh, outerMesh, flowMesh, glowMesh);
+
+        // --- 粒子流场系统 (Orbital Particle Stream - Enhanced) ---
+        const pCount = 800;
+        const pGeo = new THREE.BufferGeometry();
+        const pPos = new Float32Array(pCount*3);
+        const pVel = new Float32Array(pCount*3);
+        const pState = new Float32Array(pCount); // 0: idle, 1: orbiting, 2: absorbing
+        
+        for(let i=0; i<pCount; i++){
+            // 初始随机分布
+            const r = 20 + Math.random() * 30;
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.random() * Math.PI;
+            
+            pPos[i*3] = r * Math.sin(phi) * Math.cos(theta);
+            pPos[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+            pPos[i*3+2] = r * Math.cos(phi);
+            
+            pVel[i*3] = (Math.random()-0.5) * 0.1;
+            pVel[i*3+1] = (Math.random()-0.5) * 0.1;
+            pVel[i*3+2] = (Math.random()-0.5) * 0.1;
+            pState[i] = Math.random() > 0.7 ? 1 : 0; // 30% 粒子处于轨道模式
+        }
+        
+        pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+        
+        // 粒子纹理 (保持不变)
+        const pCanvas = document.createElement('canvas'); pCanvas.width=32; pCanvas.height=32;
+        const pCtx = pCanvas.getContext('2d');
+        const grd = pCtx.createRadialGradient(16,16,0,16,16,16);
+        grd.addColorStop(0,'white'); grd.addColorStop(1,'transparent');
+        pCtx.fillStyle=grd; pCtx.fillRect(0,0,32,32);
+        const pTex = new THREE.CanvasTexture(pCanvas);
+
+        const pMat = new THREE.PointsMaterial({
+            color: 0xffd7ed, size: 0.22, transparent: true, 
+            opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false,
+            map: pTex
+        });
+        const particles = new THREE.Points(pGeo, pMat);
+        magicGroup.add(particles);
+
+        // --- 动态符文流动粒子 (Rune Flow Particles - New!) ---
+        const runePCount = 48;
+        const runePGeo = new THREE.BufferGeometry();
+        const runePPos = new Float32Array(runePCount * 3);
+        const runePAngle = new Float32Array(runePCount);
+
+        for(let i=0; i<runePCount; i++) {
+            runePAngle[i] = (i / runePCount) * Math.PI * 2;
+            const r = 15; // 轨道半径
+            runePPos[i*3] = Math.cos(runePAngle[i]) * r;
+            runePPos[i*3+1] = Math.sin(runePAngle[i]) * r;
+            runePPos[i*3+2] = 0.19;
+        }
+        runePGeo.setAttribute('position', new THREE.BufferAttribute(runePPos, 3));
+        
+        // 使用简单的点作为符文代替，实际项目中可以使用SpriteSheet
+        const runePMat = new THREE.PointsMaterial({
+            color: 0xffe6cd, size: 0.24, transparent: true,
+            opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false,
+            map: pTex // 复用粒子纹理
+        });
+        const runeParticles = new THREE.Points(runePGeo, runePMat);
+        magicGroup.add(runeParticles);
+
+
+
+        const starLayers = [];
+        for (let layer = 0; layer < 3; layer++) {
+            const coords = new Float32Array(240 * 3);
+            for (let i = 0; i < 240; i++) {
+                coords[i * 3] = (skyRandom() - .5) * 230;
+                coords[i * 3 + 1] = (skyRandom() - .5) * 230;
+                coords[i * 3 + 2] = -35 - skyRandom() * 25;
+            }
+            const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(coords, 3));
+            const mat = new THREE.PointsMaterial({ color: layer === 1 ? 0xffd5b8 : 0xffdced,
+                size: .13 + layer * .07, map: pTex, transparent: true, opacity: .5,
+                blending: THREE.AdditiveBlending, depthWrite: false });
+            const stars = new THREE.Points(geo, mat); scene.add(stars); starLayers.push(stars);
+        }
+
+        function updateMagicColor(hex) {
+            magicColor.set(hex);
+            magicGroup.children.forEach(m => {
+                if(m.material && m !== particles && m !== runeParticles) m.material.color.set(hex);
+            });
+            pMat.color.set(hex).lerp(new THREE.Color('#ffffff'), 0.5);
+            runePMat.color.set(hex).lerp(new THREE.Color('#ffffff'), 0.3);
+        }
+
+        // ==========================================
+        // 3. 手势逻辑 (双人/双手) - 保持不变
+        // ==========================================
+        const videoElement = document.getElementById('input_video');
+        const gestureStatus = document.getElementById('gesture-status');
+        const magicStatus = document.getElementById('magic-status');
+        const comboMsg = document.getElementById('combo-msg');
+        
+        const STATE = { IDLE: 0, SINGLE_HAND: 1, SEAL_CHARGING: 2, BURST: 3 };
+        let currentState = STATE.IDLE;
+        
+        let handData = { left: null, right: null, count: 0, center: new THREE.Vector3(), lastDist: 0 };
+        let burstTime = 0;
+
+        function getHandState(landmarks) {
+            let openCount = 0;
+            const wrist = landmarks[0];
+            const fingerIndices = [8, 12, 16, 20];
+            const baseIndices = [5, 9, 13, 17];
+            
+            for (let i = 0; i < 4; i++) {
+                const tip = landmarks[fingerIndices[i]];
+                const base = landmarks[baseIndices[i]];
+                const dTip = Math.hypot(tip.x - wrist.x, tip.y - wrist.y);
+                const dBase = Math.hypot(base.x - wrist.x, base.y - wrist.y);
+                if (dTip > dBase) openCount++;
+            }
+            
+            // 简单的拇指判断
+            if (Math.hypot(landmarks[4].x - landmarks[17].x, landmarks[4].y - landmarks[17].y) > 0.2) openCount++;
+            
+            if (openCount >= 4) return 'OPEN';
+            if (openCount <= 1) return 'FIST';
+            return 'NEUTRAL';
+        }
+
+        function onResults(results) {
+            if (!cameraStream || !cameraStream.active || inferenceGeneration !== cameraGeneration) return;
+            document.getElementById('loader').style.display = 'none';
+            handData.count = 0; handData.left = null; handData.right = null;
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                handData.count = results.multiHandLandmarks.length;
+                results.multiHandLandmarks.forEach(lm => {
+                    const cx = 1 - lm[0].x; const cy = lm[0].y;
+                    const pos = {x: cx, y: cy, z: lm[0].z, marks: lm, state: getHandState(lm)};
+                    if (!handData.left) handData.left = pos; else handData.right = pos; 
+                });
+                updateStateLogic();
+            } else {
+                if (currentState !== STATE.BURST) {
+                    currentState = STATE.IDLE; gestureStatus.innerText = "NO HANDS DETECTED";
+                }
+            }
+        }
+
+        function updateStateLogic() {
+            if (handData.count === 2 && handData.left && handData.right) {
+                const dx = handData.left.x - handData.right.x;
+                const dy = handData.left.y - handData.right.y;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+                handData.center.set((handData.left.x + handData.right.x)/2, (handData.left.y + handData.right.y)/2, 0);
+
+                const isSealGesture = dist < 0.25 || (handData.left.state === 'FIST' && handData.right.state === 'FIST' && dist < 0.4);
+                const isReleaseGesture = handData.left.state === 'OPEN' && handData.right.state === 'OPEN';
+
+                // 2. 结印判定 (合十靠近 OR 双手握拳)
+                if (isSealGesture) {
+                    if (currentState !== STATE.SEAL_CHARGING && currentState !== STATE.BURST) {
+                        currentState = STATE.SEAL_CHARGING;
+                        gestureStatus.innerText = "🙏 HAND SEAL: CHARGING";
+                        comboMsg.style.opacity = 1; comboMsg.style.transform = "scale(1.0)"; comboMsg.innerText = "GATHERING MANA";
+                    }
+                } else {
+                    // 3. 释放判定 (在结印状态下，双手五指张开)
+                    if (currentState === STATE.SEAL_CHARGING && isReleaseGesture) {
+                        currentState = STATE.BURST; burstTime = 0;
+                        gestureStatus.innerText = "💥 RELEASE!";
+                        comboMsg.innerText = "ULTIMATE BURST!!"; comboMsg.style.transform = "scale(1.5)";
+                        setTimeout(() => { comboMsg.style.opacity = 0; }, 1500);
+                    } else if (currentState !== STATE.BURST) {
+                        currentState = STATE.SINGLE_HAND; gestureStatus.innerText = "👋 DUAL CONTROL"; comboMsg.style.opacity = 0;
+                    }
+                }
+                handData.lastDist = dist;
+            } else if (handData.count === 1) {
+                if (currentState !== STATE.BURST) {
+                    currentState = STATE.SINGLE_HAND; gestureStatus.innerText = "👆 SINGLE HAND NAV";
+                    handData.center.set(handData.left.x, handData.left.y, 0); comboMsg.style.opacity = 0;
+                }
+            }
+        }
+
+        // 独立管理摄像头生命周期；手势判定和魔法阵动画保持原有逻辑。
+        const cameraSelect = document.getElementById('camera-select');
+        const cameraRetry = document.getElementById('camera-retry');
+        const cameraMessage = document.getElementById('camera-message');
+        let hands = null;
+        let cameraStream = null;
+        let cameraStarting = false;
+        let cameraGeneration = 0;
+        let cameraFrame = 0;
+        let inferenceBusy = false;
+        let inferenceGeneration = -1;
+
+        function showCameraMessage(message) {
+            cameraMessage.textContent = message;
+            document.getElementById('loader').style.display = 'block';
+        }
+
+        function stopCamera() {
+            cameraGeneration++;
+            cancelAnimationFrame(cameraFrame);
+            if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
+            cameraStream = null;
+            videoElement.srcObject = null;
+            handData.count = 0; handData.left = null; handData.right = null;
+            if (currentState !== STATE.BURST) currentState = STATE.IDLE;
+            comboMsg.style.opacity = 0;
+        }
+
+        async function listCameras() {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const selected = cameraSelect.value;
+            cameraSelect.replaceChildren(new Option('自动选择摄像头', ''));
+            const cameras = devices.filter(device => device.kind === 'videoinput');
+            cameras.forEach((device, i) => {
+                if (device.deviceId) cameraSelect.add(new Option(device.label || `摄像头 ${i + 1}`, device.deviceId));
+            });
+            if ([...cameraSelect.options].some(option => option.value === selected)) cameraSelect.value = selected;
+            return cameras;
+        }
+
+        function cameraErrorMessage(error) {
+            switch (error.name) {
+                case 'NotReadableError':
+                case 'TrackStartError':
+                    return '摄像头无法启动。请关闭占用摄像头的微信、腾讯会议、OBS 或其他网页，检查 Windows“隐私和安全性 → 摄像头”中的桌面应用访问权限，再点击面板中的“重试”，或选择另一台摄像头。';
+                case 'NotAllowedError':
+                case 'SecurityError':
+                    return '摄像头访问被拒绝。请在浏览器地址栏的网站权限中允许摄像头，并检查系统摄像头隐私设置，然后点击“重试”。';
+                case 'NotFoundError':
+                case 'DevicesNotFoundError':
+                    return '未找到摄像头。请连接设备、打开摄像头物理开关，再点击“重试”。';
+                case 'OverconstrainedError':
+                    return '所选摄像头不支持当前采集参数，请选择另一台摄像头后重试。';
+                case 'AbortError':
+                    return '摄像头连接已中断，请检查设备连接后点击“重试”。';
+                default:
+                    return `摄像头启动失败：${error.name || '未知错误'}。请检查设备后重试。`;
+            }
+        }
+
+        async function acquireCamera(deviceId, generation) {
+            const video = deviceId
+                ? { deviceId: { exact: deviceId }, width: { ideal: 320 }, height: { ideal: 240 } }
+                : { facingMode: { ideal: 'user' }, width: { ideal: 320 }, height: { ideal: 240 } };
+            try {
+                return await navigator.mediaDevices.getUserMedia({ audio: false, video });
+            } catch (error) {
+                if (generation !== cameraGeneration) throw new DOMException('连接已取消', 'AbortError');
+                if (!['NotReadableError', 'TrackStartError', 'OverconstrainedError', 'NotFoundError'].includes(error.name)) throw error;
+                // 去掉分辨率和朝向偏好，兼容设备驱动支持的默认模式。
+                try {
+                    return await navigator.mediaDevices.getUserMedia({ audio: false,
+                        video: deviceId ? { deviceId: { exact: deviceId } } : true });
+                } catch (fallbackError) {
+                    if (generation !== cameraGeneration) throw new DOMException('连接已取消', 'AbortError');
+                    if (deviceId || !['NotReadableError', 'TrackStartError', 'NotFoundError', 'OverconstrainedError'].includes(fallbackError.name)) throw fallbackError;
+                    const cameras = await listCameras().catch(() => []);
+                    for (const device of cameras) {
+                        if (generation !== cameraGeneration) throw new DOMException('连接已取消', 'AbortError');
+                        if (!device.deviceId) continue;
+                        try {
+                            return await navigator.mediaDevices.getUserMedia({ audio: false,
+                                video: { deviceId: { exact: device.deviceId } } });
+                        } catch (deviceError) {
+                            if (!['NotReadableError', 'TrackStartError', 'NotFoundError', 'OverconstrainedError'].includes(deviceError.name)) throw deviceError;
+                        }
+                    }
+                    throw fallbackError;
+                }
+            }
+        }
+
+        async function startCamera() {
+            if (cameraStarting) return;
+            cameraStarting = true;
+            cameraRetry.disabled = cameraSelect.disabled = true;
+            stopCamera();
+            const generation = cameraGeneration;
+            showCameraMessage('正在连接摄像头，请允许浏览器使用摄像头。');
+            try {
+                if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+                    showCameraMessage('当前页面无法访问摄像头。请使用 localhost 本地服务器或 HTTPS 地址打开页面。');
+                    return;
+                }
+                const stream = await acquireCamera(cameraSelect.value, generation);
+                if (generation !== cameraGeneration) {
+                    stream.getTracks().forEach(track => track.stop());
+                    return;
+                }
+                cameraStream = stream;
+                videoElement.srcObject = stream;
+                await videoElement.play();
+                if (generation !== cameraGeneration) return;
+                await listCameras().catch(() => []);
+                const activeDevice = stream.getVideoTracks()[0]?.getSettings().deviceId;
+                if (activeDevice && [...cameraSelect.options].some(option => option.value === activeDevice)) cameraSelect.value = activeDevice;
+                stream.getVideoTracks().forEach(track => track.addEventListener('ended', () => {
+                    if (generation !== cameraGeneration) return;
+                    stopCamera();
+                    gestureStatus.textContent = '摄像头已断开';
+                    showCameraMessage('摄像头连接已断开，请检查设备连接后点击“重试”。');
+                }, { once: true }));
+                if (!hands) {
+                    if (typeof window.Hands !== 'function') throw new Error('手势识别脚本未加载，请检查网络并刷新页面。');
+                    hands = new window.Hands({locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+                    hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.4, minTrackingConfidence: 0.4 });
+                    hands.onResults(onResults);
+                }
+                showCameraMessage('摄像头已连接，正在加载手势识别模型…');
+                gestureStatus.textContent = '摄像头已连接';
+                async function detectFrame() {
+                    if (generation !== cameraGeneration) return;
+                    try {
+                        if (videoElement.readyState >= 2 && !inferenceBusy) {
+                            inferenceBusy = true;
+                            inferenceGeneration = generation;
+                            try { await hands.send({ image: videoElement }); }
+                            finally { inferenceBusy = false; }
+                        }
+                    } catch (error) {
+                        if (generation !== cameraGeneration) return;
+                        console.error('手势识别失败：', error);
+                        stopCamera();
+                        gestureStatus.textContent = '手势识别未就绪';
+                        showCameraMessage('手势识别模型加载或运行失败，请检查网络后点击“重试”。');
+                        return;
+                    }
+                    if (generation === cameraGeneration) cameraFrame = requestAnimationFrame(detectFrame);
+                }
+                cameraFrame = requestAnimationFrame(detectFrame);
+            } catch (error) {
+                if (generation !== cameraGeneration) return;
+                console.error('摄像头初始化失败：', error);
+                stopCamera();
+                gestureStatus.textContent = '摄像头未连接';
+                showCameraMessage(error.name === 'Error' ? error.message : cameraErrorMessage(error));
+                if (navigator.mediaDevices?.enumerateDevices) await listCameras().catch(() => []);
+            } finally {
+                cameraStarting = false;
+                cameraRetry.disabled = cameraSelect.disabled = false;
+            }
+        }
+
+        cameraRetry.addEventListener('click', startCamera);
+        cameraSelect.addEventListener('change', startCamera);
+        window.addEventListener('pagehide', stopCamera);
+        window.addEventListener('pageshow', event => { if (event.persisted) startCamera(); });
+        startCamera();
+
+
+        // ==========================================
+        // 4. 动画循环 (Enhanced Animation)
+        // ==========================================
+        let breathTime = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            breathTime += 0.01;
+
+            // A. 状态行为 & 变形
+            let targetPos = {x: 0, y: 0, z: 0};
+            let rotSpeed = 0.005;
+            let scale = 1;
+            let pMode = 'IDLE';
+            let deformation = 0; // 变形强度
+
+            // 3️⃣ 呼吸光晕 (Breathing Halo Pulse)
+            const breath = Math.sin(breathTime) * 0.1 + 0.9;
+            glowMesh.scale.set(breath, breath, breath);
+            glowMesh.material.opacity = 0.15 + Math.sin(breathTime)*0.05;
+
+            if (currentState === STATE.SINGLE_HAND) {
+                targetPos.x = (handData.center.x - 0.5) * 40;
+                targetPos.y = -(handData.center.y - 0.5) * 30;
+                targetPos.z = 0;
+                magicStatus.innerText = "STATE: FLYING";
+            } 
+            else if (currentState === STATE.SEAL_CHARGING) {
+                targetPos.x = 0; targetPos.y = 0; targetPos.z = 10;
+                rotSpeed = 0.15;
+                // 震动增强
+                deformation = 0.05;
+                targetPos.x += (Math.random()-0.5) * 1.2;
+                targetPos.y += (Math.random()-0.5) * 1.2;
+                scale = 0.5; 
+                pMode = 'ABSORB';
+                magicStatus.innerText = "STATE: CHARGING..."; magicStatus.style.color = "#ffdd00";
+            }
+            else if (currentState === STATE.BURST) {
+                burstTime += 0.04;
+                targetPos.x = 0; targetPos.y = 0; targetPos.z = 5;
+                pMode = 'EXPLODE';
+                
+                const t = burstTime;
+                if (t < Math.PI) {
+                    scale = 1 + Math.sin(t) * 4.0;
+                    rotSpeed = 0.3;
+                    deformation = Math.sin(t) * 0.2; // 6️⃣ 爆发时的剧烈形变
+                    
+                    const flash = Math.min(1, Math.sin(t)*3);
+                    magicGroup.children.forEach(m => {
+                        if(m.material && m !== particles && m !== runeParticles) m.material.opacity = flash;
+                    });
+                    // 分层展开
+                    outerMesh.position.z = -15 * Math.sin(t);
+                    outerGearMesh.position.z = -10 * Math.sin(t);
+                    innerGearMesh.position.z = -5 * Math.sin(t);
+                    coreMesh.position.z = 15 * Math.sin(t);
+                    
+                    // 5️⃣ 阵眼脉冲光爆 (Center Burst)
+                    coreMesh.scale.setScalar(1 + Math.sin(t*3)*0.5); // 核心快速脉冲
+                    
+                } else {
+                    currentState = STATE.IDLE; scale = 1;
+                    magicGroup.children.forEach(m => { if(m.material) m.material.opacity = 0.9; });
+                    // 复位Z
+                    outerMesh.position.z = 0.2; outerGearMesh.position.z = 0.18; innerGearMesh.position.z = 0.15; coreMesh.position.z = 0;
+                    coreMesh.scale.setScalar(1);
+                    magicStatus.style.color = "#ff99cc";
+                }
+                magicStatus.innerText = "STATE: BURST!!";
+            }
+            else {
+                targetPos.x = 0; targetPos.y = 0; targetPos.z = 0;
+                scale = 1 + Math.sin(Date.now()*0.002)*0.05;
+                magicStatus.innerText = "STATE: IDLE";
+            }
+
+            // B. 平滑应用变换 & 6️⃣ 阵形动态变形 (4. 提高插值系数 0.2)
+            magicGroup.position.lerp(new THREE.Vector3(targetPos.x, targetPos.y, targetPos.z), 0.2);
+            magicGroup.scale.lerp(new THREE.Vector3(scale + (Math.random()-0.5)*deformation, scale + (Math.random()-0.5)*deformation, scale), 0.2);
+            
+            // C. 旋转动画 (1️⃣ 双层齿轮 + 各层差速)
+            coreMesh.rotation.z -= rotSpeed * 2.5;
+            innerMesh.rotation.z += rotSpeed * 1.2;
+            innerGearMesh.rotation.z -= rotSpeed * 1.8; // 内齿轮反转快
+            outerGearMesh.rotation.z += rotSpeed * 0.6; // 外齿轮正转慢
+            outerMesh.rotation.z -= rotSpeed * 0.5;
+            glowMesh.rotation.z -= rotSpeed * 0.2;
+            
+            // 2️⃣ 动态符文流动
+            runeParticles.rotation.z += rotSpeed * 2.0;
+
+            // D. 倾斜视差
+            if (currentState === STATE.SINGLE_HAND) {
+                magicGroup.rotation.x = THREE.MathUtils.lerp(magicGroup.rotation.x, targetPos.y/30 * 0.5, 0.15);
+                magicGroup.rotation.y = THREE.MathUtils.lerp(magicGroup.rotation.y, -targetPos.x/40 * 0.5, 0.15);
+            } else {
+                magicGroup.rotation.x = THREE.MathUtils.lerp(magicGroup.rotation.x, 0, 0.1);
+                magicGroup.rotation.y = THREE.MathUtils.lerp(magicGroup.rotation.y, 0, 0.1);
+            }
+
+            // E. 粒子流场更新 (4️⃣ 轨道粒子 + 聚能/爆发响应)
+            const pp = pGeo.attributes.position.array;
+            for(let i=0; i<pCount; i++){
+                const idx = i*3;
+                let x = pp[idx], y = pp[idx+1], z = pp[idx+2];
+                
+                if (pMode === 'ABSORB') {
+                    x *= 0.85; y *= 0.85; z *= 0.85;
+                    const dist = Math.sqrt(x*x + y*y + z*z);
+                    if(dist < 1) { const r=40; const t=Math.random()*Math.PI*2; const p=Math.random()*Math.PI; x=r*Math.sin(p)*Math.cos(t); y=r*Math.sin(p)*Math.sin(t); z=r*Math.cos(p); }
+                } else if (pMode === 'EXPLODE') {
+                    const dist = Math.sqrt(x*x + y*y + z*z); const speed = 1.5;
+                    if (dist < 0.1) { x=Math.random(); y=Math.random(); z=Math.random(); }
+                    x += x/dist * speed; y += y/dist * speed; z += z/dist * speed;
+                } else {
+                    // IDLE状态下的 4️⃣ 轨道粒子流
+                    if (pState[i] === 1) {
+                        const orbitR = 25; const orbitSpeed = 0.02;
+                        const currentAngle = Math.atan2(y, x);
+                        const newAngle = currentAngle + orbitSpeed;
+                        x = Math.cos(newAngle) * orbitR;
+                        y = Math.sin(newAngle) * orbitR;
+                        z += (Math.random()-0.5) * 0.1; // Z轴微动
+                    } else {
+                        x += (Math.random()-0.5) * 0.1; y += (Math.random()-0.5) * 0.1; z += (Math.random()-0.5) * 0.1;
+                    }
+                    if (Math.abs(x)>40) x*=-0.9; if (Math.abs(y)>40) y*=-0.9; if (Math.abs(z)>40) z*=-0.9;
+                }
+                pp[idx] = x; pp[idx+1] = y; pp[idx+2] = z;
+            }
+            pGeo.attributes.position.needsUpdate = true;
+
+            starLayers.forEach((stars, i) => {
+                stars.material.opacity = .38 + Math.sin(breathTime * .7 + i * 2.1) * .18;
+                stars.rotation.z = Math.sin(breathTime * .08 + i) * .015;
+            });
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+
+    </script>
+</body>
+</html>
